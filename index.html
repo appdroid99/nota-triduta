@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verifikasi Transaksi Pembelian - Triduta</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f1f5f9; padding: 16px; color: #0f172a; }
+    .card { width: 100%; max-width: 440px; background: #fff; border-radius: 16px; padding: 28px 24px; box-shadow: 0 10px 30px rgba(15,23,42,.08); border: 1px solid #e2e8f0; }
+    .brand { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: #475569; text-transform: uppercase; margin-bottom: 12px; text-align: center; }
+    .status { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 12px; font-weight: 700; font-size: 16px; margin-bottom: 20px; }
+    .status.valid { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .status.invalid { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+    .status.loading { background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
+    .row { padding: 12px 0; border-bottom: 1px solid #f1f5f9; }
+    .row:last-child { border-bottom: none; }
+    .label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+    .value { font-size: 15px; font-weight: 600; color: #0f172a; word-break: break-word; }
+    .foot { margin-top: 20px; text-align: center; font-size: 11px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">PT. Triduta Solusindo Computama</div>
+    <div id="statusBox" class="status loading">Memverifikasi keaslian data...</div>
+    <div id="detailBox" style="display:none;">
+      <div class="row"><div class="label">Nama Vendor</div><div class="value" id="vVendor">-</div></div>
+      <div class="row"><div class="label">Nama Customer</div><div class="value" id="vCustomer">-</div></div>
+      <div class="row"><div class="label">Tanggal Transaksi</div><div class="value" id="vTanggal">-</div></div>
+    </div>
+    <div class="foot">Verifikasi Kriptografi ECDSA P-256</div>
+  </div>
+
+  <script>
+    const PUBLIC_KEY_PEM = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXQ15KOb9wIlGeQsNl9CKReZK6A0F\n18xk/+ywv22pUB5OmNdDRM3EkIcHst0gUHrznWCpmTUbyeKDPvBFYDBYPQ==\n-----END PUBLIC KEY-----";
+
+    function b64urlToBytes(str) {
+      const pad = '='.repeat((4 - (str.length % 4)) % 4);
+      const b64 = (str + pad).replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    function pemToSpki(pem) {
+      const clean = pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+      const bin = atob(clean);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    async function verifyNota() {
+      const statusBox = document.getElementById('statusBox');
+      const detailBox = document.getElementById('detailBox');
+      const params = new URLSearchParams(location.search);
+      const d = params.get('d');
+      const s = params.get('s');
+
+      if (!d || !s) {
+        statusBox.className = 'status invalid';
+        statusBox.textContent = 'Data QR tidak lengkap';
+        return;
+      }
+
+      try {
+        const key = await crypto.subtle.importKey(
+          'spki',
+          pemToSpki(PUBLIC_KEY_PEM),
+          { name: 'ECDSA', namedCurve: 'P-256' },
+          false,
+          ['verify']
+        );
+        const ok = await crypto.subtle.verify(
+          { name: 'ECDSA', hash: 'SHA-256' },
+          key,
+          b64urlToBytes(s),
+          new TextEncoder().encode(d)
+        );
+        if (!ok) {
+          statusBox.className = 'status invalid';
+          statusBox.textContent = '✕ Transaksi Tidak Valid';
+          return;
+        }
+        const arr = JSON.parse(new TextDecoder().decode(b64urlToBytes(d)));
+        document.getElementById('vVendor').textContent = arr[0] || '-';
+        document.getElementById('vCustomer').textContent = arr[1] || '-';
+        document.getElementById('vTanggal').textContent = arr[2] || '-';
+        statusBox.className = 'status valid';
+        statusBox.textContent = '✓ Transaksi Valid';
+        detailBox.style.display = 'block';
+      } catch (e) {
+        statusBox.className = 'status invalid';
+        statusBox.textContent = '✕ Gagal Memverifikasi QR';
+      }
+    }
+
+    verifyNota();
+  </script>
+</body>
+</html>
